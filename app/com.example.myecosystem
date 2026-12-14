@@ -1,0 +1,239 @@
+package com.example.myecosystem
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toBitmap
+import java.text.SimpleDateFormat
+import java.util.*
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            EcoSystemApp()
+        }
+    }
+}
+
+enum class TabItem(val title: String, val icon: ImageVector) {
+    GAMES("Игры", Icons.Default.SportsEsports),
+    SCHEDULE("Расписание", Icons.Default.DateRange),
+    NOTES("Заметки", Icons.Default.EditNote),
+    FINANCE("Финансы", Icons.Default.AccountBalanceWallet)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun EcoSystemApp() {
+    var selectedTab by remember { mutableStateOf(TabItem.GAMES) }
+    val darkBg = Color(0xFF101214)
+    val cardBg = Color(0xFF1C1F24)
+    val accentColor = Color(0xFF4CAF50)
+
+    MaterialTheme(colorScheme = darkColorScheme(background = darkBg, surface = cardBg)) {
+        Scaffold(
+            containerColor = darkBg,
+            topBar = {
+                TopAppBar(
+                    title = { Text(selectedTab.title, color = Color.White, fontWeight = FontWeight.Bold) },
+                    colors = TopAppBarDefaults.topAppBarColors(containerColor = darkBg)
+                )
+            },
+            bottomBar = {
+                NavigationBar(containerColor = cardBg) {
+                    TabItem.values().forEach { tab ->
+                        NavigationBarItem(
+                            selected = selectedTab == tab,
+                            onClick = { selectedTab = tab },
+                            icon = { Icon(tab.icon, contentDescription = tab.title) },
+                            label = { Text(tab.title, fontSize = 11.sp) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = accentColor,
+                                selectedTextColor = accentColor,
+                                unselectedIconColor = Color.Gray,
+                                unselectedTextColor = Color.Gray,
+                                indicatorColor = accentColor.copy(alpha = 0.15f)
+                            )
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+            Box(modifier = Modifier.padding(padding).fillMaxSize().padding(16.dp)) {
+                when (selectedTab) {
+                    TabItem.GAMES -> GamesScreen(cardBg, accentColor)
+                    TabItem.SCHEDULE -> ScheduleScreen(cardBg, accentColor)
+                    TabItem.NOTES -> NotesScreen(cardBg)
+                    TabItem.FINANCE -> FinanceSocialScreen(cardBg, accentColor)
+                }
+            }
+        }
+    }
+}
+
+data class InstalledGame(
+    val name: String,
+    val packageName: String,
+    val icon: android.graphics.Bitmap
+)
+
+@Composable
+fun GamesScreen(cardBg: Color, accent: Color) {
+    val context = LocalContext.current
+    val pm = context.packageManager
+
+    val gamesList = remember {
+        val packages = pm.getInstalledApplications(PackageManager.GET_META_DATA)
+        packages.filter { appInfo ->
+            val isGameCategory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                appInfo.category == ApplicationInfo.CATEGORY_GAME
+            } else {
+                @Suppress("DEPRECATION")
+                (appInfo.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+            }
+            isGameCategory && pm.getLaunchIntentForPackage(appInfo.packageName) != null
+        }.map { appInfo ->
+            InstalledGame(
+                name = pm.getApplicationLabel(appInfo).toString(),
+                packageName = appInfo.packageName,
+                icon = pm.getApplicationIcon(appInfo).toBitmap(width = 120, height = 120)
+            )
+        }.sortedBy { it.name }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Установленные игры (${gamesList.size})", color = Color.Gray, fontSize = 14.sp)
+
+        if (gamesList.isEmpty()) {
+            Card(colors = CardDefaults.cardColors(containerColor = cardBg), shape = RoundedCornerShape(16.dp)) {
+                Text(
+                    "Игры не найдены автоматически. Позже добавим кнопку ручного выбора любых приложений!",
+                    color = Color.White,
+                    modifier = Modifier.padding(16.dp)
+                )
+            }
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(gamesList) { game ->
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = cardBg),
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                pm.getLaunchIntentForPackage(game.packageName)?.let {
+                                    context.startActivity(it)
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            Image(
+                                bitmap = game.icon.asImageBitmap(),
+                                contentDescription = game.name,
+                                modifier = Modifier.size(48.dp)
+                            )
+                            Text(
+                                text = game.name,
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Icon(Icons.Default.PlayArrow, contentDescription = "Играть", tint = accent)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ScheduleScreen(cardBg: Color, accent: Color) {
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("eco_prefs", Context.MODE_PRIVATE) }
+    val currentDate = remember { SimpleDateFormat("d MMMM yyyy, EEEE", Locale("ru")).format(Date()) }
+    var taskText by remember { mutableStateOf("") }
+    val tasks = remember {
+        val saved = prefs.getStringSet("tasks", emptySet()) ?: emptySet()
+        mutableStateListOf<String>().apply { addAll(saved) }
+    }
+
+    fun saveTasks() {
+        prefs.edit().putStringSet("tasks", tasks.toSet()).apply()
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Card(colors = CardDefaults.cardColors(containerColor = cardBg), shape = RoundedCornerShape(16.dp)) {
+            Column(Modifier.padding(16.dp).fillMaxWidth()) {
+                Text("Сегодня", color = Color.Gray, fontSize = 12.sp)
+                Text(currentDate, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = taskText,
+                onValueChange = { taskText = it },
+                placeholder = { Text("Новая задача...") },
+                modifier = Modifier.weight(1f)
+            )
+            Button(
+                onClick = {
+                    if (taskText.isNotBlank()) {
+                        tasks.add(taskText)
+                        taskText = ""
+                        saveTasks()
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = accent),
+                modifier = Modifier.height(56.dp)
+            ) { Text("+") }
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(tasks) { item ->
+                Card(colors = CardDefaults.cardColors(containerColor = cardBg), shape = RoundedCornerShape(12.dp)) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp).fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(item, color = Color.White, modifier = Modifier.weight(1f))
+                        IconButton(onClick = { tasks.remove(item); saveTasks() }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Удалить", tint = Color.Gray)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
